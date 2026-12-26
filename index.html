@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Controllo schedine</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b0e11);--ink:light-dark(#1d1316,#fbeeee);--mut:light-dark(#66494f,#d3b8bc);--red:light-dark(#c01f38,#b32239);--pink:light-dark(#fdeaea,#2e171c);--line:light-dark(#dca6ab,#6b3a42);--pen:light-dark(#1836a0,#9db4ff)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.45 system-ui,sans-serif}
+header{background:var(--red);color:#fff;padding:16px 18px}h1{font-size:28px;margin:0;line-height:1.15}main{max-width:640px;margin:auto;padding:18px}h2{font-size:24px;line-height:1.2;margin:28px 0 10px}p{margin:8px 0}
+button,input,select{font:inherit;color:inherit;min-height:56px;border-radius:8px;border:2px solid var(--line);background:var(--bg);padding:8px 14px}button{font-weight:700;width:100%}.pri{background:var(--pen);border-color:var(--pen);color:var(--bg)}
+input[type=checkbox]{width:30px;height:30px;min-height:0;flex:none;accent-color:var(--pen);margin:0}select,input[type=password],input[type=text]{width:100%}
+:focus-visible{outline:4px solid var(--pen);outline-offset:2px}[hidden]{display:none!important}
+.riga{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}label.riga{font-weight:600;min-height:60px}
+.palle{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0}.palle b{aspect-ratio:1;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:clamp(20px,6.4vw,30px)}
+.due{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mut{color:var(--mut);font-size:18px}
+.esito{background:var(--pink);border-radius:10px;padding:16px;margin:14px 0}.esito strong{display:block;font-size:34px;line-height:1.1}.esito h3{margin:0 0 6px;font-size:21px}
+.col{border-top:1px solid var(--line);padding:10px 0}.col div{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;text-align:center;font-weight:600;font-size:22px;font-variant-numeric:tabular-nums}.col .si{background:var(--pen);color:var(--bg);border-radius:6px}.col .jo{outline:3px solid var(--red);border-radius:6px}.col span{font-size:18px}
+#mano div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}#mano label{font-size:18px}#mano input{width:100%}
+summary{min-height:48px;padding:10px 0;font-weight:700;cursor:pointer}.err{font-weight:700}
+</style></head><body>
+<header><h1>Controllo schedine</h1></header>
+<main id="porta"><form id="fPw"><p>Scrivi la password per vedere i sistemi.</p><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+<label class="riga"><input type="checkbox" id="vedi">Mostra la password</label><label class="riga"><input type="checkbox" id="ricorda" checked>Ricorda su questo telefono</label><p><button class="pri" id="entra">Entra</button></p><p class="err" id="ePw" role="alert"></p></form></main>
+<main id="dentro" hidden>
+<h2 style="margin-top:0" id="tit"></h2><div class="palle" id="palle"></div><p id="jolly"></p><p class="mut" id="nota"></p>
+<div class="due"><button id="prec">← Prima</button><button id="succ">Dopo →</button></div>
+<p><label for="data">Scegli la data</label><select id="data"></select></p>
+<details id="mano"><summary>Scrivi i numeri a mano</summary><div id="mNum"></div><button class="pri" id="mOk">Controlla questi numeri</button><p class="err" id="mErr" role="alert"></p></details>
+<h2>Quali sistemi controllo?</h2><div id="scelta"></div>
+<h2>Risultato</h2><div id="esiti" aria-live="polite"></div>
+<p class="mut">Per incassare vale solo la ricevuta: falla sempre controllare in ricevitoria. Il gioco è vietato ai minori e può causare dipendenza.</p>
+<p><button id="esci">Esci e dimentica la password</button></p></main>
+<script>// Motore di calcolo: nessuna dipendenza dalla pagina
+const Motore = (() => {
+  // Condizioni a scelta multipla: valore calcolato sulla sestina ordinata
+  const FM = {
+    pari: { n: 'Quanti pari', d: 'Gli altri sono dispari. Puoi scegliere più valori, per esempio 2, 3 e 4.', v: [0,1,2,3,4,5,6], f: c => { let k = 0; for (const x of c) if (x % 2 === 0) k++; return k; } },
+    bassi: { n: 'Quanti bassi (1–45)', d: 'Gli altri sono alti, da 46 a 90.', v: [0,1,2,3,4,5,6], f: c => { let k = 0; for (const x of c) if (x < 46) k++; return k; } },
+    cons: { n: 'Coppie di consecutivi', d: 'Per esempio 17-18 è una coppia, 17-18-19 sono due.', v: [0,1,2,3,4,5], f: c => { let k = 0; for (let i = 1; i < 6; i++) if (c[i] - c[i-1] === 1) k++; return k; } },
+    decine: { n: 'Decine diverse toccate', d: 'Decine 1–10, 11–20 e così via.', v: [1,2,3,4,5,6], f: c => { let k = 1; for (let i = 1; i < 6; i++) if (((c[i]-1)/10|0) !== ((c[i-1]-1)/10|0)) k++; return k; } },
+    stessa: { n: 'Massimo nella stessa decina', d: 'Quanti numeri ha la decina più affollata.', v: [1,2,3,4,5,6], f: c => { let m = 1, k = 1; for (let i = 1; i < 6; i++) { k = ((c[i]-1)/10|0) === ((c[i-1]-1)/10|0) ? k+1 : 1; if (k > m) m = k; } return m; } },
+    finali: { n: 'Massimo con la stessa finale', d: 'Per esempio 14, 24 e 44 finiscono tutti per 4: vale 3.', v: [1,2,3,4,5,6], f: c => { const q = [0,0,0,0,0,0,0,0,0,0]; let m = 0; for (const x of c) { const t = ++q[x % 10]; if (t > m) m = t; } return m; } },
+    gemelli: { n: 'Quanti gemelli', d: '11, 22, 33, 44, 55, 66, 77, 88.', v: [0,1,2,3,4,5,6], f: c => { let k = 0; for (const x of c) if (x % 11 === 0) k++; return k; } }
+  };
+  const inR = (x, a, b) => x >= a && x <= b;
+  // Restituisce [chiave, prova] per ogni condizione accesa
+  function prove(F) {
+    const o = [];
+    for (const k in FM) if (F[k]?.on) { const s = F[k].s || [], f = FM[k].f, ok = []; for (const x of s) ok[x] = true; o.push([k, c => ok[f(c)] === true]); }
+    if (F.somma?.on) { const r = F.somma.r; o.push(['somma', c => { const t = c[0]+c[1]+c[2]+c[3]+c[4]+c[5]; for (const q of r) if (inR(t, q[0], q[1])) return true; return false; }]); }
+    if (F.amp?.on) o.push(['amp', c => inR(c[5]-c[0], F.amp.a, F.amp.b)]);
+    if (F.dist?.on) o.push(['dist', c => { for (let i = 1; i < 6; i++) if (c[i]-c[i-1] < F.dist.a) return false; return true; }]);
+    if (F.fasce?.on) o.push(['fasce', c => { const q = [0,0,0]; for (const x of c) q[(x-1)/30|0]++; return F.fasce.r.every((r, i) => inR(q[i], r[0], r[1])); }]);
+    if (F.fissi?.on && F.fissi.n.length) o.push(['fissi', c => F.fissi.n.every(x => c.includes(x))]);
+    if (F.gruppi?.on) F.gruppi.g.forEach((g, i) => { if (g.n.length) { const m = new Uint8Array(91); for (const x of g.n) m[x] = 1; o.push(['gruppi', c => { let k = 0; for (const x of c) k += m[x]; return inR(k, g.min, g.max); }]); } });
+    return o;
+  }
+  // Una condizione jumping: 5 salti tra le posizioni, eventualmente circolari
+  function salti(nums, g, circ) {
+    const n = nums.length, o = [0]; for (const x of g) o.push(o[o.length-1] + x);
+    if (g.some(x => !(x >= 1)) || o[5] >= n) return [];
+    const out = []; for (let i = 0; i < (circ ? n : n - o[5]); i++) out.push(o.map(x => nums[(i+x) % n]).sort((a, b) => a-b));
+    return out;
+  }
+  const comb6 = n => n < 6 ? 0 : Math.round(n*(n-1)*(n-2)*(n-3)*(n-4)*(n-5)/720);
+  const MAXINT = 40;
+  const pausa = () => new Promise(r => setTimeout(r));
+  // Genera tutte le colonne. Ritorna {c:Uint8Array (6 byte a colonna), n, base, dop, elim, err}
+  async function genera(s, vivo = () => true) {
+    const nums = [...s.nums].sort((a, b) => a-b), T = prove(s.f || {}), tol = s.tol || 0, elim = {};
+    let buf = new Uint8Array(6*4096), n = 0, base = 0, dop = 0;
+    const metti = c => { if (n*6+6 > buf.length) { const b = new Uint8Array(buf.length*2); b.set(buf); buf = b; } buf.set(c, n*6); n++; };
+    const vaglia = c => { base++; let ko = 0; for (const [k, t] of T) if (!t(c)) { ko++; elim[k] = (elim[k]||0)+1; } if (ko <= tol) metti(c); };
+    if (s.base === 'fisse') for (const c of s.cols) vaglia(c);
+    else if (s.base === 'jump') { const v = new Set(); for (const q of s.conds) for (const c of salti(nums, q.g, q.circ)) { const k = c.join(); if (v.has(k)) { dop++; continue; } v.add(k); vaglia(c); } }
+    else {
+      const N = nums.length; if (N > MAXINT) return { c: buf, n: 0, base: 0, dop: 0, elim, err: `Per lo sviluppo integrale puoi usare fino a ${MAXINT} numeri: ne hai ${N}.` };
+      const c = [0,0,0,0,0,0];
+      for (let a = 0; a < N-5; a++) for (let b = a+1; b < N-4; b++) {
+        c[0] = nums[a]; c[1] = nums[b];
+        for (let d = b+1; d < N-3; d++) { c[2] = nums[d]; for (let e = d+1; e < N-2; e++) { c[3] = nums[e]; for (let f = e+1; f < N-1; f++) { c[4] = nums[f]; for (let g = f+1; g < N; g++) { c[5] = nums[g]; vaglia(c); } } } }
+        if (N > 24) { await pausa(); if (!vivo()) return null; }
+      }
+    }
+    const filtrate = n; let err = '';
+    // Riduzione a garanzia: ogni colonna filtrata ha almeno G numeri in comune con una colonna tenuta
+    if (s.gar) {
+      if (n > 80000) err = 'La garanzia si applica fino a 80.000 colonne filtrate: stringi prima i filtri.';
+      else { let k = 0; const lo = new Int32Array(n), mi = new Int32Array(n), hi = new Int32Array(n), pop = x => { x -= x>>>1 & 0x55555555; x = (x & 0x33333333) + (x>>>2 & 0x33333333); return Math.imul(x + (x>>>4) & 0x0f0f0f0f, 0x01010101)>>>24; };
+        let t0 = Date.now();
+        for (let i = 0; i < n; i++) { let l = 0, m = 0, h = 0; for (let j = 0; j < 6; j++) { const x = buf[i*6+j]-1; if (x < 30) l |= 1<<x; else if (x < 60) m |= 1<<x-30; else h |= 1<<x-60; }
+          let cop = false; for (let q = k-1; q >= 0; q--) if (pop(lo[q]&l) + pop(mi[q]&m) + pop(hi[q]&h) >= s.gar) { cop = true; break; }
+          if (!cop) { lo[k] = l; mi[k] = m; hi[k] = h; buf.copyWithin(k*6, i*6, i*6+6); k++; }
+          if (!(i & 255) && Date.now()-t0 > 60) { await pausa(); if (!vivo()) return null; t0 = Date.now(); } }
+        n = k; }
+    }
+    return { c: buf.subarray(0, n*6), n, base, dop, elim, filtrate, err };
+  }
+  const col = (r, i) => Array.from(r.c.subarray(i*6, i*6+6));
+  // Spoglio: conta i punti e indica le colonne vincenti
+  function spoglio(r, e, min = 2) {
+    const m = new Uint8Array(91); for (const x of e.n) m[x] = 1; const q = { 2:0, 3:0, 4:0, 5:0, '5+1':0, 6:0 }, w = [], c = r.c; let best = 0;
+    for (let i = 0, p = 0; i < r.n; i++, p += 6) { let k = m[c[p]]+m[c[p+1]]+m[c[p+2]]+m[c[p+3]]+m[c[p+4]]+m[c[p+5]]; if (k > best) best = k; if (k < 2) continue; const t = k === 5 && e.j && col(r, i).includes(e.j) ? '5+1' : k; q[t]++; if (k >= min) w.push([i, t]); }
+    return { q, w, best };
+  }
+  // Copertura se i 6 estratti sono tutti tra i numeri scelti (esatta o stimata a campione)
+  function copertura(nums, r) {
+    const N = nums.length, tot = comb6(N); if (!r.n || N < 6) return null; const q = [0,0,0,0,0,0,0], m = new Uint8Array(91), c = r.c; let t = 0;
+    const prova = s => { for (const x of s) m[x] = 1; let b = 0; for (let p = 0; p < c.length && b < 6; p += 6) { const k = m[c[p]]+m[c[p+1]]+m[c[p+2]]+m[c[p+3]]+m[c[p+4]]+m[c[p+5]]; if (k > b) b = k; } for (const x of s) m[x] = 0; q[b]++; t++; };
+    const esatta = tot*r.n <= 2e7;
+    if (esatta) for (let a = 0; a < N-5; a++) for (let b = a+1; b < N-4; b++) for (let d = b+1; d < N-3; d++) for (let e = d+1; e < N-2; e++) for (let f = e+1; f < N-1; f++) for (let g = f+1; g < N; g++) prova([nums[a],nums[b],nums[d],nums[e],nums[f],nums[g]]);
+    else { const giri = Math.min(20000, Math.floor(2e7/r.n)); if (giri < 300) return null; for (let i = 0; i < giri; i++) { const s = new Set(); while (s.size < 6) s.add(nums[Math.random()*N|0]); prova([...s]); } }
+    return { esatta, p: g => q.slice(g).reduce((a, b) => a+b, 0)/t };
+  }
+  const iso = (g, m, a) => `${a}-${String(m).padStart(2,'0')}-${String(g).padStart(2,'0')}`;
+  const valida = e => e && Array.isArray(e.n) && e.n.length === 6 && new Set(e.n).size === 6 && e.n.every(x => Number.isInteger(x) && x >= 1 && x <= 90);
+  // Legge estrazioni da testo incollato: separa per data
+  function leggi(txt) {
+    const out = {}, re = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})|(\d{4})-(\d{2})-(\d{2})/g, h = []; let m;
+    while (m = re.exec(txt)) h.push({ d: m[4] ? iso(+m[6], +m[5], m[4]) : iso(+m[1], +m[2], m[3]), i: m.index, f: re.lastIndex });
+    h.forEach((x, k) => {
+      const riga = txt.slice(txt.lastIndexOf('\n', x.i)+1, x.i), z = (txt.slice(x.f, h[k+1]?.i).match(/\d+/g) || []).map(Number), pre = /\d/.test(riga);
+      const sest = i => { const s = z.slice(i, i+6); return s.length === 6 && s.every((v, j) => v >= 1 && v <= 90 && (!j || v > s[j-1])); };
+      let i = sest(0) && (pre || !sest(1) || z.length < 9) ? 0 : sest(1) ? 1 : sest(0) ? 0 : -1; if (i < 0) return;
+      const ok = v => v >= 1 && v <= 90 ? v : 0;
+      out[x.d] = { n: z.slice(i, i+6), j: ok(z[i+6]), s: ok(z[i+7]), c: i ? z[0] : +(riga.match(/(\d+)\D*$/)?.[1] || 0) };
+    });
+    return out;
+  }
+  function leggiEna(txt) {
+    const L = txt.split(/\r?\n/).map(r => (r.match(/\d+/g) || []).map(Number)).filter(r => r.length);
+    const nums = L[0], cols = L.slice(2).filter(r => r.length === 6 && r.every(x => x >= 1 && x <= 90)).map(r => r.sort((a, b) => a-b));
+    if (!nums || nums.length < 6 || nums.some(x => x < 1 || x > 90) || !cols.length) return null; return { nums: [...new Set(nums)].sort((a, b) => a-b), cols };
+  }
+  return { FM, prove, salti, genera, col, spoglio, copertura, comb6, leggi, leggiEna, valida, MAXINT };
+})();
+if (typeof module !== 'undefined') module.exports = Motore;
+</script>
+<script>
+{
+const CIF = {"salt": "vBu3LkvJkjzhZoY+0fhwSA==", "iv": "LjDaUt/4rNGxPASL", "dati": "/4iyirAgosnQS+NhEZjYx5Jt0rVsGxGwRn/NBr41VCO0ILpoT+uYG04Kgy52WmHRzfhagBiytYG+QAZaSLUNeUBsiGNibxkvlFXKXA+/6SgB6FgzZLysqDyTaitLV4emY0f1HkU6mjF+ZhRN9RtEuQlrI7otc90+p302Fpu+7BogOmzdXnC+jLyoCximgBhr0yfN/btwlDV+T5789RJDr7SCttC6eMrdnxmC0+NqW+7Yl6MaORT4Y05vgfpmBffEzfwEpJCto4yoZPVfB4JIQKV3bJdG2uQbl/K4uUPTxqvmyNOi1byn2wRMFfkvpoGe6u5YDuLYGLsO9uIEsninXX+QQoeGBV6fV8Mrr15oMF/Sj4IlZs1SftxL3Q==", "giri": 600000}, $ = i => document.getElementById(i), M = Motore, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const mem = { get: k => { try { return localStorage.getItem('controllo-' + k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem('controllo-' + k) : localStorage.setItem('controllo-' + k, v); } catch {} } };
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), in64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+let sis = [], est = {}, date = [], att = null, scelti = new Set(); const colonne = {};
+const chiave = r => crypto.subtle.importKey('raw', r, 'AES-GCM', false, ['decrypt']);
+async function daPassword(p) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(p.normalize('NFKC').trim()), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(CIF.salt), iterations: CIF.giri }, k, 256)); }
+async function apri(raw) { const d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(CIF.iv) }, await chiave(raw), b64(CIF.dati)); return JSON.parse(new TextDecoder().decode(d)); }
+$('vedi').onchange = e => $('pw').type = e.target.checked ? 'text' : 'password';
+$('fPw').onsubmit = async e => { e.preventDefault(); const b = $('entra'); b.disabled = true; b.textContent = 'Controllo…'; $('ePw').textContent = ''; await new Promise(r => setTimeout(r, 30));
+  try { const raw = await daPassword($('pw').value), d = await apri(raw); if ($('ricorda').checked) mem.set('chiave', in64(raw)); $('pw').value = ''; await entra(d); } catch { $('ePw').textContent = 'Password non corretta. Controlla lettere e trattini e riprova.'; } b.disabled = false; b.textContent = 'Entra'; };
+$('esci').onclick = () => { mem.set('chiave', null); location.reload(); };
+async function entra(d) { sis = d.sistemi; $('porta').hidden = true; $('dentro').hidden = false;
+  try { const r = await fetch('estrazioni.json?' + Date.now(), { cache: 'no-store' }); if (r.ok) for (const [k, e] of Object.entries(await r.json())) if (M.valida(e)) est[k] = e; } catch {}
+  let g; try { g = JSON.parse(mem.get('scelti')); } catch {} g = Array.isArray(g) ? g : null; scelti = new Set(sis.filter(s => !g || g.includes(s.id)).map(s => s.id)); if (!scelti.size) sis.forEach(s => scelti.add(s.id));
+  $('scelta').innerHTML = sis.map((s, i) => `<label class="riga"><input type="checkbox" data-i="${i}" ${scelti.has(s.id) ? 'checked' : ''}><span>${esc(s.nome)}</span></label>`).join('');
+  $('mNum').innerHTML = [1,2,3,4,5,6,'Jolly'].map((n, i) => `<label>${n === 'Jolly' ? n : n + '°'}<input id="m${i}" type="text" inputmode="numeric" maxlength="2"></label>`).join('');
+  date = Object.keys(est).sort(); $('data').innerHTML = date.slice(-250).reverse().map(x => `<option value="${x}">${giorno(x)}</option>`).join('');
+  if (date.length) vai(date[date.length-1]); else { $('tit').textContent = 'Estrazioni non disponibili'; $('mano').open = true; $('prec').disabled = $('succ').disabled = true; $('esiti').innerHTML = '<p>Scrivi i numeri a mano qui sopra.</p>'; } }
+const giorno = x => { const [a, m, g] = x.split('-').map(Number); return new Date(a, m-1, g).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+function vai(d) { const i = date.indexOf(d); att = { ...est[d], d }; $('data').value = d; $('prec').disabled = i < 1; $('succ').disabled = i === date.length-1; mostra(); }
+$('data').onchange = e => vai(e.target.value); $('prec').onclick = () => vai(date[Math.max(0, date.indexOf($('data').value)-1)]); $('succ').onclick = () => vai(date[Math.min(date.length-1, date.indexOf($('data').value)+1)]);
+$('scelta').onchange = () => { scelti = new Set([...document.querySelectorAll('[data-i]')].filter(x => x.checked).map(x => sis[x.dataset.i].id)); mem.set('scelti', JSON.stringify([...scelti])); mostra(); };
+$('mOk').onclick = () => { const v = [0,1,2,3,4,5,6].map(i => +$('m'+i).value || 0), e = { n: v.slice(0, 6).sort((a, b) => a-b), j: v[6], s: 0 }; if (!M.valida(e)) return $('mErr').textContent = 'Servono sei numeri diversi, da 1 a 90.'; if (e.j > 90 || e.n.includes(e.j)) return $('mErr').textContent = 'Controlla il Jolly.'; $('mErr').textContent = ''; att = e; mostra(); $('tit').scrollIntoView(); };
+const K = [6, '5+1', 5, 4, 3, 2]; let giro = 0;
+async function mostra() { if (!att) return; const g = ++giro, e = att; $('tit').textContent = e.d ? 'Estrazione di ' + giorno(e.d) : 'Numeri scritti a mano'; $('palle').innerHTML = e.n.map(x => `<b>${x}</b>`).join(''); $('jolly').textContent = (e.j ? 'Jolly ' + e.j : '') + (e.s ? ' · SuperStar ' + e.s : ''); $('nota').textContent = e.uno ? 'Numeri presi da un solo sito: confrontali con il bollettino ufficiale.' : '';
+  let h = ''; for (const s of sis.filter(s => scelti.has(s.id))) { const r = colonne[s.id] ||= await M.genera(s); if (g !== giro) return; const { q, w } = M.spoglio(r, e), top = K.find(k => q[k]); w.sort((a, b) => K.indexOf(a[1])-K.indexOf(b[1]));
+    h += `<div class="esito"><h3>${esc(s.nome)}</h3><strong>${top ? top + ' punti' : 'Nessuna vincita'}</strong>${top ? `<p>${K.filter(k => q[k]).map(k => `${q[k]} ${q[k] === 1 ? 'colonna' : 'colonne'} da ${k}`).join(', ')}</p>` : '<p>Nessuna colonna con almeno 2 punti.</p>'}${s.star ? `<p>Hai anche il SuperStar${e.s ? ` (estratto: ${e.s})` : ''}: controllalo sulla ricevuta, può vincere anche con 0 o 1 punto.</p>` : ''}${w.length ? `<details ${w.length < 8 ? 'open' : ''}><summary>Vedi le colonne vincenti</summary>${w.slice(0, 200).map(([i, t]) => `<div class="col"><span>Colonna ${i+1}: <b>${t} punti</b></span><div>${M.col(r, i).map(x => `<i style="font-style:normal" class="${e.n.includes(x) ? 'si' : t === '5+1' && x === e.j ? 'jo' : ''}">${x}</i>`).join('')}</div></div>`).join('')}</details>` : ''}<details><summary>Numeri in gioco (${s.nums.length})</summary><p>${s.nums.join(', ')}</p><p class="mut">${r.n.toLocaleString('it-IT')} colonne</p></details></div>`; }
+  $('esiti').innerHTML = h || '<p>Spunta almeno un sistema.</p>'; }
+(async () => { if (!window.crypto?.subtle) { $('ePw').textContent = 'Apri questa pagina dal suo link https://, non come file.'; return; } const k = mem.get('chiave'); if (k) try { await entra(await apri(b64(k))); } catch { mem.set('chiave', null); $('ePw').textContent = 'La password è cambiata: scrivi quella nuova.'; } })();
+}
+</script></body></html>
