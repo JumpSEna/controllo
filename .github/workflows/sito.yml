@@ -1,0 +1,51 @@
+name: Aggiorna estrazioni e sito
+on:
+  push:
+    branches: [main]
+  schedule:            # orari UTC: la sera dopo l'estrazione e la mattina dopo
+    - cron: "23 20 * * *"
+    - cron: "23 6 * * *"
+  workflow_dispatch:   # pulsante "Run workflow"
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: sito
+  cancel-in-progress: false
+jobs:
+  sito:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Aggiorna le estrazioni
+        id: estrazioni
+        continue-on-error: true
+        run: python3 aggiorna.py
+      - name: Salva le estrazioni nuove
+        run: |
+          git add estrazioni.json
+          if ! git diff --cached --quiet; then
+            git config user.name "aggiornamento automatico"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Nuove estrazioni"
+            git push
+          fi
+      - name: Prepara i file del sito
+        run: |
+          mkdir _site
+          cp index.html estrazioni.json _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: pubblica
+        uses: actions/deploy-pages@v4
+      - name: Segnala se le estrazioni non si aggiornano
+        if: steps.estrazioni.outcome == 'failure'
+        run: exit 1
